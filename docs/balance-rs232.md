@@ -1,0 +1,45 @@
+# Balance RS-232 dans SmartPrint
+
+## Préparer Windows
+
+Sur un poste de construction Windows x64, utiliser Node.js officiel signé 22.13.1. Dans le dossier `printing-app`, exécuter les commandes suivantes pour créer un installateur local sans publication.
+
+```powershell
+npm.cmd install
+npm.cmd run verify
+npm.cmd run release:win
+```
+
+L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows et son interface Electron. Le service embarque `ws` dans `agent.cjs` et charge `serialport` depuis ses propres dépendances natives. Une simple mise à jour du site SmartEat ne met pas à jour le service.
+
+## Configurer et tester
+
+1. Repérer le port de la balance dans le Gestionnaire de périphériques Windows, sous **Ports (COM et LPT)**. Vérifier le pilote de l’adaptateur et le câble RS-232.
+2. Ouvrir **SmartPrint → Balance**, cocher **Activer la balance**, puis sélectionner explicitement le port COM et le débit réglé sur la balance. Le réglage initial proposé est 9 600 bauds. La liaison utilise 8 bits, aucune parité, 1 bit d’arrêt, sans contrôle de flux. Un port actif d’imprimante ou de TPE est réservé.
+3. Choisir **Enregistrer et tester**. Vérifier le zéro, la tare et plusieurs masses connues en comparant l’écran de la balance au test en direct. Vérifier aussi l’état instable et le retrait du poids.
+4. Cliquer sur **Afficher la clé**. Dans **Balance RS232** de SmartEat, associer ce navigateur avec l’adresse `127.0.0.1` sur le même PC, ou l’adresse IPv4 privée du PC SmartPrint sur le réseau local de confiance. Coller la clé et tester. Autoriser l’accès au réseau local si le navigateur le demande.
+5. Débrancher la balance pendant le test. La mesure doit disparaître. Au rebranchement, une nouvelle trame est nécessaire. Fermer puis rouvrir l’interface et vérifier que le port et le débit ont été enregistrés. La configuration et la clé sont conservées par le service Windows. Le dernier poids et les trames brutes restent en mémoire uniquement.
+
+**Renouveler la clé** coupe les connexions existantes. Réassocier chaque navigateur avec la nouvelle clé. Ne pas partager le fichier de configuration ni la clé dans un diagnostic.
+
+## Format et diagnostic
+
+Le lecteur est passif. Il n’envoie aucune commande à la balance. Le format pris en charge est une ligne ASCII terminée par CR, LF ou CRLF, de 64 caractères au maximum. Le premier champ indique la stabilité (`ST` ou `US`), le deuxième le poids brut ou net (`GS` ou `NT`). Le troisième indique le poids positif ou nul avec son unité. Les kilogrammes acceptent un point et jusqu’à trois décimales. Les grammes sont entiers. La limite est de 15 000 g.
+
+| Exemple | Résultat |
+| --- | --- |
+| `ST,GS,+ 0.350kg` | 350 g stables, poids brut |
+| `US,GS,+ 0.350kg` | 350 g instables |
+| `ST,NT,+ 250g` | 250 g stables, poids net |
+
+La compatibilité du modèle DPCR reste à confirmer sur le matériel. Dans **Données série locales**, consulter les 128 derniers octets en texte et en hexadécimal.
+
+- **Aucun octet** — vérifier le port, le câblage, le débit et le mode de transmission. Activer l’envoi continu si disponible ou essayer la touche d’impression de la balance. Un protocole sur interrogation nécessite sa documentation constructeur.
+- **Trame inconnue** — relever le modèle exact, le débit, les octets reçus à zéro et avec une masse connue, puis pendant la stabilisation. Vérifier les unités et la fin de ligne avant d’adapter le décodeur.
+- **Mesure périmée** — après trois secondes sans mesure valide, le service invalide le poids. Une erreur série déclenche une nouvelle tentative de connexion après trois secondes.
+
+## Liaison SmartEat
+
+Le service écoute sur `ws://<adresse>:8989/ws` quand la balance est active. Chaque abonnement à `balance-1` doit répondre au défi du serveur sous cinq secondes. Le client et le serveur utilisent HMAC-SHA256 avec la clé de 64 caractères encodée en UTF-8. La preuve porte sur `nonce:clientNonce`. Chaque nouvelle pesée porte une signature sur `nonce:clientNonce:seq:weightGrams:stable`, avec un compteur croissant par abonnement et une stabilité codée 1 ou 0. Le poids précédent n’est jamais renvoyé à l’abonnement.
+
+La liaison WebSocket locale est signée et non chiffrée. Restreindre le port au réseau local de confiance, sans redirection depuis Internet. L’interface de contrôle du service reste distincte et locale. Certains navigateurs ou politiques réseau peuvent bloquer une liaison WebSocket locale depuis un site HTTPS.

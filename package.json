@@ -60,7 +60,8 @@
     "pdf-to-printer": "^5.6.1",
     "sax": "^1.4.3",
     "serialport": "^13.0.0",
-    "vue": "^3.5.24"
+    "vue": "^3.5.24",
+    "ws": "^8.23.3"
   },
   "build": {
     "appId": "com.smarteat.printeragent",

@@ -24,6 +24,7 @@
           :class="{ active: view === 'terminals' }"
           >Mes TPE</a
         >
+        <a href="#" @click="view = 'scale'" :class="{ active: view === 'scale' }">Balance</a>
         <a
           href="#"
           @click="view = 'account'"
@@ -51,6 +52,7 @@
       <PrintingView v-if="view === 'printing'" />
       <PrintersView v-if="view === 'printers'" />
       <TerminalsView v-if="view === 'terminals'" />
+      <ScaleView v-if="view === 'scale'" />
       <AccountView v-if="view === 'account'" />
     </main>
   </div>
@@ -62,6 +64,7 @@ import HomeView from "@/views/HomeView.vue";
 import PrintingView from "@/views/PrintingView.vue";
 import PrintersView from "@/views/PrintersView.vue";
 import TerminalsView from "@/views/TerminalsView.vue";
+import ScaleView from "@/views/ScaleView.vue";
 import AccountView from "@/views/AccountView.vue";
 import "./style.css";
 const view = ref("home");

@@ -26,7 +26,9 @@ L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows
 
 ### Precia DPCR · Dialog 06
 
-Poser le produit et attendre la stabilisation avant de le sélectionner dans SmartEat. Chaque ouverture de la pesée demande le poids une fois, après authentification. La valeur est celle du moment de la lecture. Si le contenu du plateau change, choisir **Repeser** avant de confirmer. Une pesée expire au bout de 15 secondes. Chaque nouvelle demande annule la précédente et seul le navigateur qui demande le poids le reçoit. **Lire le poids** lance un test local sans transmettre la mesure aux paniers ouverts.
+Poser le produit et attendre la stabilisation avant de le sélectionner dans SmartEat. La première demande part dès l’authentification. Une mesure reste valable 6 secondes. Chaque nouvelle demande annule la précédente et seul le navigateur qui demande le poids le reçoit. **Repeser** lance une nouvelle lecture. **Lire le poids** lance un test local sans transmettre la mesure aux paniers ouverts.
+
+Dans SmartEat, avec un serveur compatible, un poids stable positif ou un statut de mouvement (20) déclenche un suivi pendant au maximum 6 secondes à partir de la demande initiale. SmartEat attend 450 ms après chaque réponse avant de relire. Le suivi cesse au premier zéro, sous le seuil de 40 g, en cas d’erreur ou à la fermeture de la fenêtre. La balance peut biper pendant ces lectures. Après un ajout au panier, la connexion peut rester ouverte 6 secondes pour le produit suivant sans conserver son poids.
 
 Le service ne transmet aucune requête série au repos, même si la page de diagnostic reste ouverte. Il attend au maximum 1,2 s par réponse. Après un refus, il demande le statut une seule fois. Une déconnexion relance l’ouverture du port après 3 s sans redemander le poids.
 
@@ -55,5 +57,7 @@ Dans **Données série locales**, consulter les 128 derniers octets en texte et 
 Le service écoute sur `ws://<adresse>:8989/ws` quand la balance est active. Chaque abonnement à `balance-1` doit répondre au défi du serveur sous cinq secondes. Le client et le serveur utilisent HMAC-SHA256 avec la clé de 64 caractères encodée en UTF-8. La preuve porte sur `nonce:clientNonce`. Chaque nouvelle pesée porte une signature sur `nonce:clientNonce:seq:weightGrams:stable`, avec un compteur croissant par abonnement et une stabilité codée 1 ou 0. Le poids précédent n’est jamais renvoyé à l’abonnement.
 
 Les clients acceptant les pesées ponctuelles indiquent `capture: true` à l’abonnement. Pour ces clients, une mesure Dialog 06 inclut `capture: true` et ajoute `:capture` aux champs signés. Les mesures en continu et les anciens clients gardent leur fenêtre de 2,5 secondes et leur signature d’origine.
+
+Si le défi annonce `reweigh: true`, le client peut envoyer `scale.reweigh` sur la même connexion avec un nouveau nonce client. La preuve et la signature utilisent alors le préfixe `nonce:clientNonce:tour`. Le premier renouvellement porte le numéro 1 et le compteur augmente à chaque renouvellement. Le compteur de mesures repart à 1. Un ancien serveur nécessite une nouvelle connexion.
 
 La liaison WebSocket locale est signée et non chiffrée. Restreindre le port au réseau local de confiance, sans redirection depuis Internet. L’interface de contrôle du service reste distincte et locale. Certains navigateurs ou politiques réseau peuvent bloquer une liaison WebSocket locale depuis un site HTTPS.

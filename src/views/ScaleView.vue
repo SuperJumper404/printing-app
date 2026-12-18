@@ -47,8 +47,8 @@
           <span v-else role="status">{{ diagnostic?.message || 'Lecture de l’état…' }}</span>
         </div>
         <template v-if="saved.protocol === 'dialog06'">
-          <p>Posez le produit, attendez que le poids se stabilise puis lancez une lecture. La mesure reste affichée pendant 15 secondes.</p>
-          <button v-if="saved.enabled" type="button" class="primary" :disabled="busy || !diagnostic?.portOpen" @click="measure">Lire le poids</button>
+          <p>Posez le produit, attendez que le poids se stabilise puis lancez une lecture. La mesure reste affichée pendant 6 secondes.</p>
+          <button v-if="saved.enabled" type="button" class="primary" :disabled="busy || diagnostic?.pending || !diagnostic?.portOpen" @click="measure">Lire le poids</button>
         </template>
         <p v-else>Posez un article sur la balance. Si elle reste silencieuse, vérifiez le mode d’envoi continu ou utilisez sa touche d’impression.</p>
         <details>
@@ -129,7 +129,7 @@ async function poll(current) {
   catch { result = { message: "Service indisponible." }; }
   if (disposed || current !== revision) return;
   diagnostic.value = result;
-  if (saved.value?.enabled) timer = setTimeout(() => poll(current), 600);
+  if (saved.value?.enabled) timer = setTimeout(() => poll(current), result.pending ? 60 : 600);
 }
 function update(config) {
   clearTimeout(timer);
@@ -140,7 +140,13 @@ function update(config) {
 }
 function measure() {
   run(async () => {
-    diagnostic.value = await ipcRenderer.invoke("scale:measure");
+    const current = ++revision;
+    clearTimeout(timer);
+    try {
+      diagnostic.value = await ipcRenderer.invoke("scale:measure");
+    } finally {
+      if (!disposed && current === revision) timer = setTimeout(() => poll(current), 60);
+    }
   });
 }
 function selectProtocol() {

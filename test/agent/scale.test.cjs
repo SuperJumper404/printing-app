@@ -58,7 +58,7 @@ test("DPCR stays silent at rest and requests exactly one split reading per weigh
   tick(5000);
   assert.deepEqual(port.writes, ["0405"]);
   assert.equal(reader.diagnostic().reading.weightGrams, 336);
-  tick(10000);
+  tick(1000);
   assert.equal(reader.diagnostic().reading, null);
   reader.measure();
   assert.deepEqual(port.writes, ["0405", "0405"]);
@@ -95,6 +95,7 @@ test("NAK invalidates the reading and asks for status only once, even after a se
   assert.equal(port.writes.at(-1), "0402303803");
   port.receive("\x0209\x1b20\x03");
   assert.match(reader.status().message, /instable/i);
+  assert.equal(reader.status().moving, true);
   tick(30000);
   assert.deepEqual(port.writes, ["0405", "0405", "0402303803"]);
   reader.measure();
@@ -151,6 +152,26 @@ test("Dialog profile is opt-in on existing ports, survives restart and publishes
   const message = await next();
   assert.equal(message.weightGrams, 336);
   assert.equal(message.signature, sign(key, prefix + ":1:336:1"));
+});
+
+test("a repeat request on the same socket needs fresh proof and cannot be replayed", async t => {
+  const { control, url } = await setup(t);
+  await control("scale:save", dpcr);
+  const key = await control("scale:key");
+  const { socket, prefix, next } = await connect(url, key);
+  await next();
+  FakePort.last.receive(capture);
+  await next();
+  const clientNonce = "ab".repeat(16);
+  const context = prefix.split(":")[0] + ":" + clientNonce + ":1";
+  const repeat = JSON.stringify({ action: "scale.reweigh", scaleId: "balance-1", clientNonce, proof: sign(key, context), capture: true });
+  socket.send(repeat);
+  assert.equal((await next()).pending, true);
+  FakePort.last.receive(capture);
+  assert.equal((await next()).signature, sign(key, context + ":1:336:1:capture"));
+  socket.send(repeat);
+  assert.equal((await next()).event, "scale.error");
+  assert.deepEqual(FakePort.last.writes, ["0405", "0405"]);
 });
 
 test("local test is explicit, never runs from diagnostic polling and cannot price a customer's basket", async t => {

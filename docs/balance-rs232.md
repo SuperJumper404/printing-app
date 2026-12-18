@@ -16,7 +16,7 @@ L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows
 
 1. Repérer le port de la balance dans le Gestionnaire de périphériques Windows, sous **Ports (COM et LPT)**. Vérifier le pilote de l’adaptateur et le câble RS-232.
 2. Ouvrir **SmartPrint → Balance** et cocher **Activer la balance**. Pour la DPCR 6/15 kg, sélectionner **Precia DPCR · Dialog 06**. Vérifier le port proposé **COM2**, à **9 600 bauds, 8N1**. Le port reste modifiable. Une imprimante ou un TPE actif sur ce port bloque la sauvegarde. Les installations existantes conservent la lecture passive tant que le profil Dialog 06 n’a pas été choisi et enregistré.
-3. Choisir **Enregistrer et tester**. Vérifier le zéro, la tare et plusieurs masses connues en comparant l’écran de la balance au test en direct. Vérifier aussi l’état instable et le retrait du poids.
+3. En Dialog 06, choisir **Enregistrer** puis **Lire le poids** pour chaque essai. En ASCII, choisir **Enregistrer et tester**. Vérifier le zéro, la tare et plusieurs masses connues en comparant l’écran de la balance au résultat. Vérifier aussi l’état instable et le retrait du poids.
 4. Cliquer sur **Afficher la clé**. Dans **Balance RS232** de SmartEat, associer ce navigateur avec l’adresse `127.0.0.1` sur le même PC, ou l’adresse IPv4 privée du PC SmartPrint sur le réseau local de confiance. Coller la clé et tester. Autoriser l’accès au réseau local si le navigateur le demande.
 5. Débrancher la balance pendant le test. La mesure doit disparaître. Au rebranchement, une nouvelle trame est nécessaire. Fermer puis rouvrir l’interface et vérifier que le port et le débit ont été enregistrés. La configuration et la clé sont conservées par le service Windows. Le dernier poids et les trames brutes restent en mémoire uniquement.
 
@@ -26,7 +26,9 @@ L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows
 
 ### Precia DPCR · Dialog 06
 
-Le service demande le poids à l’ouverture du port et 400 ms après chaque réponse. Il attend au maximum 1,2 s et invalide toute ancienne pesée en cas de silence, d’erreur ou de refus. Une déconnexion relance l’ouverture après 3 s. L’interrogation reprend automatiquement au démarrage du service avec la configuration enregistrée.
+Poser le produit et attendre la stabilisation avant de le sélectionner dans SmartEat. Chaque ouverture de la pesée demande le poids une fois, après authentification. La valeur est celle du moment de la lecture. Si le contenu du plateau change, choisir **Repeser** avant de confirmer. Une pesée expire au bout de 15 secondes. Chaque nouvelle demande annule la précédente et seul le navigateur qui demande le poids le reçoit. **Lire le poids** lance un test local sans transmettre la mesure aux paniers ouverts.
+
+Le service ne transmet aucune requête série au repos, même si la page de diagnostic reste ouverte. Il attend au maximum 1,2 s par réponse. Après un refus, il demande le statut une seule fois. Une déconnexion relance l’ouverture du port après 3 s sans redemander le poids.
 
 Le service envoie `04 05` et attend une trame 02 complète, unité 3 (kg), poids sur cinq chiffres. Pour cette DPCR, `00336` est interprété comme 336 g. Une trame 02 valide indique un poids stabilisé. De 1 à 39 g, le poids reste visible mais inutilisable pour une vente. Le zéro est affiché et les poids supérieurs à 15 kg sont rejetés. Les deux champs de prix ne servent pas à la vente. Contrôler le zéro et des masses connues sur le matériel avant toute utilisation en caisse.
 
@@ -51,5 +53,7 @@ Dans **Données série locales**, consulter les 128 derniers octets en texte et 
 ## Liaison SmartEat
 
 Le service écoute sur `ws://<adresse>:8989/ws` quand la balance est active. Chaque abonnement à `balance-1` doit répondre au défi du serveur sous cinq secondes. Le client et le serveur utilisent HMAC-SHA256 avec la clé de 64 caractères encodée en UTF-8. La preuve porte sur `nonce:clientNonce`. Chaque nouvelle pesée porte une signature sur `nonce:clientNonce:seq:weightGrams:stable`, avec un compteur croissant par abonnement et une stabilité codée 1 ou 0. Le poids précédent n’est jamais renvoyé à l’abonnement.
+
+Les clients acceptant les pesées ponctuelles indiquent `capture: true` à l’abonnement. Pour ces clients, une mesure Dialog 06 inclut `capture: true` et ajoute `:capture` aux champs signés. Les mesures en continu et les anciens clients gardent leur fenêtre de 2,5 secondes et leur signature d’origine.
 
 La liaison WebSocket locale est signée et non chiffrée. Restreindre le port au réseau local de confiance, sans redirection depuis Internet. L’interface de contrôle du service reste distincte et locale. Certains navigateurs ou politiques réseau peuvent bloquer une liaison WebSocket locale depuis un site HTTPS.

@@ -42,8 +42,12 @@ function openDialog(t) {
   return { reader, port: FakePort.last, events, tick: ms => t.mock.timers.tick(ms) };
 }
 
-test("DPCR polls serially, accepts a split capture and clears weight on silence, error or disable", t => {
+test("DPCR stays silent at rest and requests exactly one split reading per weighing", t => {
   const { reader, port, tick, events } = openDialog(t);
+  tick(60000);
+  assert.deepEqual(port.writes, []);
+  assert.equal(reader.measure(), true);
+  assert.equal(reader.measure(), false);
   assert.deepEqual(port.writes, ["0405"]);
   port.receive(capture.subarray(0, 7));
   tick(500);
@@ -51,42 +55,57 @@ test("DPCR polls serially, accepts a split capture and clears weight on silence,
   assert.equal(reader.diagnostic().reading, null);
   port.receive(capture.subarray(7));
   assert.deepEqual(reader.diagnostic().reading, { weightGrams: 336, stable: true });
-  tick(400);
+  tick(5000);
+  assert.deepEqual(port.writes, ["0405"]);
+  assert.equal(reader.diagnostic().reading.weightGrams, 336);
+  tick(10000);
+  assert.equal(reader.diagnostic().reading, null);
+  reader.measure();
   assert.deepEqual(port.writes, ["0405", "0405"]);
   tick(1200);
   assert.equal(reader.diagnostic().reading, null);
   assert.equal(events.at(-1).connected, false);
   port.receive(capture);
   assert.equal(reader.diagnostic().reading, null);
-  tick(400);
+  tick(5000);
+  assert.equal(port.writes.length, 2);
+  reader.measure();
   port.receive(capture);
   assert.equal(reader.diagnostic().reading.weightGrams, 336);
   port.emit("error", new Error("unplugged"));
   tick(3000);
   assert.equal(reader.diagnostic().reading, null);
-  assert.deepEqual(FakePort.last.writes, ["0405"]);
+  assert.deepEqual(FakePort.last.writes, []);
   const last = FakePort.last;
+  reader.measure();
   reader.configure({ enabled: false });
   tick(4000);
   assert.equal(last.writes.length, 1);
   assert.equal(port.writes.length, 3);
 });
 
-test("NAK immediately revokes the last reading, requests status once and resumes polling", t => {
+test("NAK invalidates the reading and asks for status only once, even after a second NAK", t => {
   const { reader, port, tick } = openDialog(t);
+  reader.measure();
   port.receive(capture);
-  tick(400);
+  reader.measure();
+  assert.equal(reader.diagnostic().reading, null);
   port.receive("\x15");
   assert.equal(reader.diagnostic().reading, null);
   assert.equal(port.writes.at(-1), "0402303803");
   port.receive("\x0209\x1b20\x03");
   assert.match(reader.status().message, /instable/i);
-  tick(400);
+  tick(30000);
+  assert.deepEqual(port.writes, ["0405", "0405", "0402303803"]);
+  reader.measure();
   port.receive("\x15");
   port.receive("\x15");
-  tick(400);
-  assert.deepEqual(port.writes.slice(-3), ["0405", "0402303803", "0405"]);
+  tick(30000);
+  assert.equal(port.writes.length, 5);
+  reader.measure();
   port.receive("\x0211\x1b2EF\x03");
+  tick(30000);
+  assert.equal(port.writes.length, 6);
   assert.match(reader.status().message, /contrôle/i);
   assert.equal(reader.diagnostic().reading, null);
 });
@@ -96,13 +115,16 @@ test("DPCR refuses corrupt, out-of-range and non-kg frames, and never marks a su
   const sample = capture.toString("latin1");
   for (const bad of [sample.replace("00336", "15001"), sample.replace("00336", "00\xb336"),
     sample.replace("\x1b3", "\x1b2"), sample + sample, "ST,GS,+ 500g\r", "x".repeat(4096)]) {
+    reader.measure();
     port.receive(bad);
     tick(400);
   }
   assert.equal(events.filter(e => e.event === "scale.weight").length, 0);
+  reader.measure();
   port.receive(sample.replace("00336", "00006"));
   assert.deepEqual(reader.diagnostic().reading, { weightGrams: 6, stable: false });
   tick(400);
+  reader.measure();
   port.receive(sample.replace("00336", "00000"));
   assert.deepEqual(reader.diagnostic().reading, { weightGrams: 0, stable: true });
 });
@@ -119,13 +141,37 @@ test("Dialog profile is opt-in on existing ports, survives restart and publishes
   await runtime.stop();
   const loaded = await setup(t, data);
   assert.equal((await loaded.control("scale:config")).protocol, "dialog06");
-  assert.deepEqual(FakePort.last.writes, ["0405"]);
+  assert.deepEqual(FakePort.last.writes, []);
+  await loaded.control("scale:diagnostic");
+  assert.deepEqual(FakePort.last.writes, []);
   const { next, prefix } = await connect(loaded.url, key, "https://staging.smarteat.fr");
   assert.equal((await next()).event, "scale.status");
+  assert.deepEqual(FakePort.last.writes, ["0405"]);
   FakePort.last.receive(capture);
   const message = await next();
   assert.equal(message.weightGrams, 336);
   assert.equal(message.signature, sign(key, prefix + ":1:336:1"));
+});
+
+test("local test is explicit, never runs from diagnostic polling and cannot price a customer's basket", async t => {
+  const { control, url } = await setup(t);
+  await control("scale:save", dpcr);
+  const { next, socket } = await connect(url, await control("scale:key"));
+  await next();
+  const messages = [];
+  socket.on("message", raw => messages.push(JSON.parse(raw)));
+  FakePort.last.receive(capture);
+  await next();
+  for (let i = 0; i < 3; i++) await control("scale:diagnostic");
+  assert.equal(FakePort.last.writes.length, 1);
+  await control("scale:measure");
+  assert.equal(FakePort.last.writes.length, 2);
+  FakePort.last.receive(capture);
+  assert.equal((await control("scale:diagnostic")).reading.weightGrams, 336);
+  const closed = once(socket, "close");
+  await control("scale:rotate-key");
+  await closed;
+  assert.equal(messages.filter(m => m.event === "scale.weight").length, 1);
 });
 const sign = (key, message) => crypto.createHmac("sha256", key).update(message).digest("hex");
 

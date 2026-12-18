@@ -13,7 +13,7 @@
           <option value="dialog06">Precia DPCR · Dialog 06</option>
           <option value="ascii">ASCII · Envoi continu</option>
         </select>
-        <p v-if="draft.protocol === 'dialog06'">Lecture automatique sur le port sélectionné. Vérifiez que la balance est le seul appareil relié à ce port.</p>
+        <p v-if="draft.protocol === 'dialog06'">Une lecture à l’ouverture de la pesée dans SmartEat. Aucune interrogation entre les pesées.</p>
         <label for="port">Port COM</label>
         <div class="row">
           <select id="port" v-model="draft.path" :required="draft.enabled">
@@ -33,12 +33,12 @@
         </select>
         <p>8 bits de données, sans parité, 1 bit d’arrêt (8N1).</p>
         <button class="primary" :disabled="busy || (draft.enabled && (!draft.path || ports.some(p => p.path === draft.path && p.usedBy)))">
-          {{ draft.enabled ? "Enregistrer et tester" : "Enregistrer" }}
+          {{ draft.enabled && draft.protocol !== "dialog06" ? "Enregistrer et tester" : "Enregistrer" }}
         </button>
       </form>
 
       <section>
-        <h2>Test en direct</h2>
+        <h2>{{ saved.protocol === 'dialog06' ? 'Test de pesée' : 'Test en direct' }}</h2>
         <p v-if="saved?.enabled">{{ saved.protocol === 'dialog06' ? 'Dialog 06' : 'ASCII' }} · {{ saved.path }} · {{ saved.baudRate }} bauds</p>
         <div class="measure" :class="{ stable: diagnostic?.reading?.stable }">
           <strong>{{ diagnostic?.reading ? diagnostic.reading.weightGrams + ' g' : '—' }}</strong>
@@ -46,7 +46,10 @@
           <span v-else-if="diagnostic?.reading">{{ diagnostic.reading.stable ? 'Stable' : 'Instable' }}</span>
           <span v-else role="status">{{ diagnostic?.message || 'Lecture de l’état…' }}</span>
         </div>
-        <p v-if="saved.protocol === 'dialog06'">Vérifiez le zéro à vide puis comparez le poids d’un produit avec l’afficheur de la balance.</p>
+        <template v-if="saved.protocol === 'dialog06'">
+          <p>Posez le produit, attendez que le poids se stabilise puis lancez une lecture. La mesure reste affichée pendant 15 secondes.</p>
+          <button v-if="saved.enabled" type="button" class="primary" :disabled="busy || !diagnostic?.portOpen" @click="measure">Lire le poids</button>
+        </template>
         <p v-else>Posez un article sur la balance. Si elle reste silencieuse, vérifiez le mode d’envoi continu ou utilisez sa touche d’impression.</p>
         <details>
           <summary>Données série locales</summary>
@@ -134,6 +137,11 @@ function update(config) {
   saved.value = config;
   draft.value = { ...config };
   poll(++revision);
+}
+function measure() {
+  run(async () => {
+    diagnostic.value = await ipcRenderer.invoke("scale:measure");
+  });
 }
 function selectProtocol() {
   if (draft.value.protocol === "dialog06") {

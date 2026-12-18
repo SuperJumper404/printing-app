@@ -15,7 +15,7 @@ L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows
 ## Configurer et tester
 
 1. Repérer le port de la balance dans le Gestionnaire de périphériques Windows, sous **Ports (COM et LPT)**. Vérifier le pilote de l’adaptateur et le câble RS-232.
-2. Ouvrir **SmartPrint → Balance**, cocher **Activer la balance**, puis sélectionner explicitement le port COM et le débit réglé sur la balance. Le réglage initial proposé est 9 600 bauds. La liaison utilise 8 bits, aucune parité, 1 bit d’arrêt, sans contrôle de flux. Un port actif d’imprimante ou de TPE est réservé.
+2. Ouvrir **SmartPrint → Balance** et cocher **Activer la balance**. Pour la DPCR 6/15 kg, sélectionner **Precia DPCR · Dialog 06**. Vérifier le port proposé **COM2**, à **9 600 bauds, 8N1**. Le port reste modifiable. Une imprimante ou un TPE actif sur ce port bloque la sauvegarde. Les installations existantes conservent la lecture passive tant que le profil Dialog 06 n’a pas été choisi et enregistré.
 3. Choisir **Enregistrer et tester**. Vérifier le zéro, la tare et plusieurs masses connues en comparant l’écran de la balance au test en direct. Vérifier aussi l’état instable et le retrait du poids.
 4. Cliquer sur **Afficher la clé**. Dans **Balance RS232** de SmartEat, associer ce navigateur avec l’adresse `127.0.0.1` sur le même PC, ou l’adresse IPv4 privée du PC SmartPrint sur le réseau local de confiance. Coller la clé et tester. Autoriser l’accès au réseau local si le navigateur le demande.
 5. Débrancher la balance pendant le test. La mesure doit disparaître. Au rebranchement, une nouvelle trame est nécessaire. Fermer puis rouvrir l’interface et vérifier que le port et le débit ont été enregistrés. La configuration et la clé sont conservées par le service Windows. Le dernier poids et les trames brutes restent en mémoire uniquement.
@@ -24,7 +24,17 @@ L’installateur NSIS se trouve dans `dist6/`. Il met à jour le service Windows
 
 ## Format et diagnostic
 
-Le lecteur est passif. Il n’envoie aucune commande à la balance. Le format pris en charge est une ligne ASCII terminée par CR, LF ou CRLF, de 64 caractères au maximum. Le premier champ indique la stabilité (`ST` ou `US`), le deuxième le poids brut ou net (`GS` ou `NT`). Le troisième indique le poids positif ou nul avec son unité. Les kilogrammes acceptent un point et jusqu’à trois décimales. Les grammes sont entiers. La limite est de 15 000 g.
+### Precia DPCR · Dialog 06
+
+Le service demande le poids à l’ouverture du port et 400 ms après chaque réponse. Il attend au maximum 1,2 s et invalide toute ancienne pesée en cas de silence, d’erreur ou de refus. Une déconnexion relance l’ouverture après 3 s. L’interrogation reprend automatiquement au démarrage du service avec la configuration enregistrée.
+
+Le service envoie `04 05` et attend une trame 02 complète, unité 3 (kg), poids sur cinq chiffres. Pour cette DPCR, `00336` est interprété comme 336 g. Une trame 02 valide indique un poids stabilisé. De 1 à 39 g, le poids reste visible mais inutilisable pour une vente. Le zéro est affiché et les poids supérieurs à 15 kg sont rejetés. Les deux champs de prix ne servent pas à la vente. Contrôler le zéro et des masses connues sur le matériel avant toute utilisation en caisse.
+
+Après un refus `15` (NAK), la demande `04 02 30 38 03` permet de lire le statut 09. La trame 11 signale un contrôle de caisse qui nécessite l’interface du fabricant. Aucune commande de prix, de tare, de remise à zéro ou de validation du contrôle n’est envoyée. La lecture couvre les trames de pesée communes à Dialog 02 et 06. Voir la [description Checkout-Dialog 06](https://www.sbzsystems.com/download/pdf/Check-D-06-eng.pdf), pages 2 à 8.
+
+### ASCII · Envoi continu
+
+Ce profil est passif. Il n’envoie aucune commande à la balance. Le format pris en charge est une ligne ASCII terminée par CR, LF ou CRLF, de 64 caractères au maximum. Le premier champ indique la stabilité (`ST` ou `US`), le deuxième le poids brut ou net (`GS` ou `NT`). Le troisième indique le poids positif ou nul avec son unité. Les kilogrammes acceptent un point et jusqu’à trois décimales. Les grammes sont entiers. La limite est de 15 000 g.
 
 | Exemple | Résultat |
 | --- | --- |
@@ -32,7 +42,7 @@ Le lecteur est passif. Il n’envoie aucune commande à la balance. Le format pr
 | `US,GS,+ 0.350kg` | 350 g instables |
 | `ST,NT,+ 250g` | 250 g stables, poids net |
 
-La compatibilité du modèle DPCR reste à confirmer sur le matériel. Dans **Données série locales**, consulter les 128 derniers octets en texte et en hexadécimal.
+Dans **Données série locales**, consulter les 128 derniers octets en texte et en hexadécimal.
 
 - **Aucun octet** — vérifier le port, le câblage, le débit et le mode de transmission. Activer l’envoi continu si disponible ou essayer la touche d’impression de la balance. Un protocole sur interrogation nécessite sa documentation constructeur.
 - **Trame inconnue** — relever le modèle exact, le débit, les octets reçus à zéro et avec une masse connue, puis pendant la stabilisation. Vérifier les unités et la fin de ligne avant d’adapter le décodeur.

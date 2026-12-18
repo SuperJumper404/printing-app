@@ -8,6 +8,12 @@
       <form @submit.prevent="save">
         <h2>Connexion série</h2>
         <label class="toggle"><input v-model="draft.enabled" type="checkbox" /> Activer la balance</label>
+        <label for="protocol">Protocole</label>
+        <select id="protocol" v-model="draft.protocol" @change="selectProtocol">
+          <option value="dialog06">Precia DPCR · Dialog 06</option>
+          <option value="ascii">ASCII · Envoi continu</option>
+        </select>
+        <p v-if="draft.protocol === 'dialog06'">Lecture automatique sur le port sélectionné. Vérifiez que la balance est le seul appareil relié à ce port.</p>
         <label for="port">Port COM</label>
         <div class="row">
           <select id="port" v-model="draft.path" :required="draft.enabled">
@@ -26,23 +32,26 @@
           <option v-for="rate in rates" :key="rate" :value="rate">{{ rate }}</option>
         </select>
         <p>8 bits de données, sans parité, 1 bit d’arrêt (8N1).</p>
-        <button class="primary" :disabled="busy || (draft.enabled && !draft.path)">
+        <button class="primary" :disabled="busy || (draft.enabled && (!draft.path || ports.some(p => p.path === draft.path && p.usedBy)))">
           {{ draft.enabled ? "Enregistrer et tester" : "Enregistrer" }}
         </button>
       </form>
 
       <section>
         <h2>Test en direct</h2>
-        <p v-if="saved?.enabled">{{ saved.path }} · {{ saved.baudRate }} bauds</p>
+        <p v-if="saved?.enabled">{{ saved.protocol === 'dialog06' ? 'Dialog 06' : 'ASCII' }} · {{ saved.path }} · {{ saved.baudRate }} bauds</p>
         <div class="measure" :class="{ stable: diagnostic?.reading?.stable }">
           <strong>{{ diagnostic?.reading ? diagnostic.reading.weightGrams + ' g' : '—' }}</strong>
-          <span v-if="diagnostic?.reading">{{ diagnostic.reading.stable ? 'Stable' : 'Instable' }}</span>
+          <span v-if="diagnostic?.reading && saved.protocol === 'dialog06' && !diagnostic.reading.stable">Sous le minimum de 40 g</span>
+          <span v-else-if="diagnostic?.reading">{{ diagnostic.reading.stable ? 'Stable' : 'Instable' }}</span>
           <span v-else role="status">{{ diagnostic?.message || 'Lecture de l’état…' }}</span>
         </div>
-        <p>Posez un article sur la balance. Si elle reste silencieuse, vérifiez le mode d’envoi continu ou utilisez sa touche d’impression.</p>
+        <p v-if="saved.protocol === 'dialog06'">Vérifiez le zéro à vide puis comparez le poids d’un produit avec l’afficheur de la balance.</p>
+        <p v-else>Posez un article sur la balance. Si elle reste silencieuse, vérifiez le mode d’envoi continu ou utilisez sa touche d’impression.</p>
         <details>
           <summary>Données série locales</summary>
-          <p>128 derniers octets. Format texte attendu avec fin de ligne CR ou LF, par exemple <code>ST,GS,+ 0.350kg</code>.</p>
+          <p v-if="saved.protocol === 'dialog06'">128 derniers octets reçus. Demande de pesée <code>04 05</code>, réponse attendue <code>02 30 32</code> (début de trame).</p>
+          <p v-else>128 derniers octets. Format texte attendu avec fin de ligne CR ou LF, par exemple <code>ST,GS,+ 0.350kg</code>.</p>
           <template v-if="diagnostic?.rawHex">
             <b>Texte</b><code class="raw">{{ diagnostic.rawText }}</code>
             <b>Hexadécimal</b><code class="raw">{{ diagnostic.rawHex }}</code>
@@ -125,6 +134,12 @@ function update(config) {
   saved.value = config;
   draft.value = { ...config };
   poll(++revision);
+}
+function selectProtocol() {
+  if (draft.value.protocol === "dialog06") {
+    draft.value.path = "COM2";
+    draft.value.baudRate = 9600;
+  }
 }
 function save() {
   run(async () => {
